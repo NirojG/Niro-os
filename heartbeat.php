@@ -1,40 +1,25 @@
 <?php
-// Database
-// Setting up the database connection using environment variables or safe local placeholders
-$host   = getenv('DB_HOST') ?: "localhost";
-$user   = getenv('DB_USER') ?: "your_db_user"; 
-$pass   = getenv('DB_PASS') ?: "your_db_password"; 
-$dbname = getenv('DB_NAME') ?: "your_db_name";
-
-$db = new mysqli($host, $user, $pass, $dbname);
-
-// If the connection fails, tell the website it has failed
-if ($db->connect_error) {
-    die(json_encode(["error" => "Database connection failed"]));
+declare(strict_types=1);
+require __DIR__ . '/_backend.php';
+niro_request(['GET']);
+$config = niro_config();
+niro_rate($config, 'presence', 60, 60);
+$guest = niro_guest();
+$db = niro_database($config);
+$statement = $db->prepare('INSERT INTO live_visitors (username) VALUES (?) ON DUPLICATE KEY UPDATE last_seen = NOW()');
+if (!$statement) niro_error(503, 'Presence information is temporarily unavailable.');
+$statement->bind_param('s', $guest);
+if (!$statement->execute()) niro_error(503, 'Presence information is temporarily unavailable.');
+$statement->close();
+// Presence is ephemeral. This preserves the existing 30-second expiry contract.
+if (!$db->query('DELETE FROM live_visitors WHERE last_seen < (NOW() - INTERVAL 30 SECOND)')) niro_error(503, 'Presence information is temporarily unavailable.');
+$result = $db->query('SELECT username FROM live_visitors ORDER BY last_seen DESC LIMIT 200');
+if (!$result) niro_error(503, 'Presence information is temporarily unavailable.');
+$users = [];
+while ($row = $result->fetch_assoc()) {
+    $name = (string) $row['username'];
+    if (preg_match('/^Guest_[a-f0-9]{12}$/D', $name)) $users[] = $name;
 }
-
-//  Assigning a temporary guest name
-session_start();
-if(!isset($_SESSION['username'])) {
-    $_SESSION['username'] = "Guest_" . rand(100, 999);
-}
-$current_user = $_SESSION['username'];
-
-// 3. update status, which tells DB about the current status
-$db->query("INSERT INTO live_visitors (username) VALUES ('$current_user') 
-            ON DUPLICATE KEY UPDATE last_seen = NOW()");
-
-// Remove users who haven't pinged in 30 seconds in the live status
-$db->query("DELETE FROM live_visitors WHERE last_seen < (NOW() - INTERVAL 30 SECOND)");
-
-// FETCH ONLINE USERS
-$result = $db->query("SELECT username FROM live_visitors");
-$online_users = [];
-while($row = $result->fetch_assoc()) {
-    $online_users[] = $row['username'];
-}
-
-// 6. SEND DATA TO WEBSITE
-header('Content-Type: application/json');
-echo json_encode($online_users);
-?>
+$result->free();
+$db->close();
+niro_reply(200, $users);
