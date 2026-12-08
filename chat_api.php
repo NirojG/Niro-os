@@ -1,68 +1,33 @@
 <?php
-session_start();
-header('Content-Type: application/json');
-
-// Setting up the database connection using credentials. 
-// Using environment variables or fallback placeholders so credentials stay safe on GitHub.
-$host   = getenv('DB_HOST') ?: "localhost";
-$user   = getenv('DB_USER') ?: "your_db_user";     
-$pass   = getenv('DB_PASS') ?: "your_db_password"; 
-$dbname = getenv('DB_NAME') ?: "your_db_name";     
-
-$db = new mysqli($host, $user, $pass, $dbname);
-
-if ($db->connect_error) {
-    echo json_encode(["error" => "Database link severed."]);
-    exit;
+declare(strict_types=1);
+require __DIR__ . '/_backend.php';
+$method = niro_request(['GET', 'POST']);
+$message = null;
+if ($method === 'POST') {
+    $data = niro_json(12288);
+    if (!niro_valid_text($data['message'] ?? null, 2000)) niro_error(400, 'Enter a public message of up to 2,000 characters.');
+    $message = trim($data['message']);
 }
-
-// Identifying the sender of the message. If the user is not logged in, they will be identified as "Ghost_Node" in the system.
-$sender = isset($_SESSION['username']) ? $_SESSION['username'] : "Ghost_Node";
-
-// This step is done to Save a sent message in the db
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $data = json_decode(file_get_contents("php://input"), true);
-    
-    if (isset($data['message']) && !empty(trim($data['message']))) {
-        $msg = trim($data['message']);
-        
-        $stmt = $db->prepare("INSERT INTO global_chat (sender, message) VALUES (?, ?)");
-        if ($stmt) {
-            $stmt->bind_param("ss", $sender, $msg);
-            $stmt->execute();
-            $stmt->close();
-            echo json_encode(["status" => "Message routed successfully."]);
-        } else {
-            echo json_encode(["error" => "Failed to prepare SQL statement."]);
-        }
-        exit;
-    } else {
-        echo json_encode(["error" => "Message cannot be empty."]);
-        exit;
-    }
+$config = niro_config();
+niro_rate($config, $method === 'POST' ? 'chat-write' : 'chat-read', $method === 'POST' ? 12 : 120, 60);
+$sender = niro_guest();
+$db = niro_database($config);
+if ($method === 'POST') {
+    $statement = $db->prepare('INSERT INTO global_chat (sender, message) VALUES (?, ?)');
+    if (!$statement) niro_error(503, 'The community room is temporarily unavailable.');
+    $statement->bind_param('ss', $sender, $message);
+    if (!$statement->execute()) niro_error(503, 'Your message could not be saved. Please try again later.');
+    $statement->close();
+    $db->close();
+    niro_reply(200, ['status' => 'Message posted to the public community room.']);
 }
-
-// Fetching the chat history (getting the latest 50 messages)
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $query = "SELECT sender, message, DATE_FORMAT(timestamp, '%H:%i') as time FROM (SELECT * FROM global_chat ORDER BY id DESC LIMIT 50) sub ORDER BY id ASC";
-    $result = $db->query($query);
-    
-    if (!$result) {
-        echo json_encode(["error" => "Query failed. Ensure the 'global_chat' table exists."]);
-        exit;
-    }
-    
-    $messages = [];
-    while($row = $result->fetch_assoc()) {
-        $messages[] = [
-            "sender" => $row['sender'],
-            "message" => htmlspecialchars($row['message']),
-            "time" => $row['time'] ?? '00:00',
-            "isMe" => ($row['sender'] === $sender)
-        ];
-    }
-    
-    echo json_encode($messages);
-    exit;
+$result = $db->query("SELECT sender, message, DATE_FORMAT(timestamp, '%H:%i') AS time FROM (SELECT id, sender, message, timestamp FROM global_chat ORDER BY id DESC LIMIT 50) recent ORDER BY id ASC");
+if (!$result) niro_error(503, 'The community room is temporarily unavailable.');
+$messages = [];
+while ($row = $result->fetch_assoc()) {
+    $messages[] = ['sender' => (string) $row['sender'], 'message' => (string) $row['message'], 'time' => (string) ($row['time'] ?? '00:00'), 'isMe' => $row['sender'] === $sender];
 }
-?>
+$result->free();
+$db->close();
+// Send JSON strings, not HTML. The frontend renders all message fields as text.
+niro_reply(200, $messages);
