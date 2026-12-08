@@ -1,0 +1,9 @@
+import {el,button,paragraph,link,downloadText,status} from '../core/dom.js';
+import {readState} from '../core/storage.js';
+export function mount(host,ctx){
+  let reading=0;
+  const input=el('input',{type:'file',accept:'.txt,.md,.csv,.json,.html',hidden:true}),preview=el('pre',{class:'file-preview',tabindex:'0'}),name=el('h3',{},'Open a text file'),message=status('Files stay in this browser. Nothing is uploaded.');
+  input.addEventListener('change',async()=>{const ticket=++reading,file=input.files[0];if(!file)return;if(file.size>500000){message.textContent='Choose a text file smaller than 500 KB.';return;}message.textContent='Reading your selected file…';try{const text=await file.text();if(ticket!==reading)return;name.textContent=file.name;preview.textContent=text;message.textContent=`${file.size.toLocaleString()} bytes · Browser-only preview`;}catch{if(ticket===reading)message.textContent='This file could not be read. Try choosing it again.';}});
+  host.append(el('div',{class:'app-intro'},el('h3',{},'Your files. Your choice.'),paragraph('Preview a small text, Markdown, CSV, JSON, or HTML file without uploading it. HTML is shown as text.')),el('div',{class:'app-toolbar'},button('Choose a text file',()=>input.click(),'button primary'),button('Export my notes',()=>{const notes=readState().notes;downloadText('niro-notes.json',JSON.stringify({exported:new Date().toISOString(),notes},null,2),'application/json');})),input,message,el('div',{class:'file-viewer'},name,preview),el('h3',{class:'section-title'},'Useful shortcuts'),el('div',{class:'shortcut-grid'},link('https://nirojgautam.com.np/','Niroj’s portfolio'),link('https://unify.nirojgautam.com.np/','Unify'),link('https://github.com/NirojG','GitHub'),button('Open your notes',()=>ctx.openApp('notes'),'text-button')));
+  return{destroy(){reading++;}};
+}
