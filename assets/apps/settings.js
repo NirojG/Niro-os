@@ -1,0 +1,9 @@
+import {el,button,field,paragraph,status} from '../core/dom.js';
+import {readState,updateState} from '../core/storage.js';
+export function mount(host,ctx){
+  const prefs=readState().preferences,name=el('input',{value:prefs.name,maxlength:30,placeholder:'What should we call you?'}),saved=status('Your preferences are saved in this browser.');
+  name.addEventListener('change',()=>{const ok=updateState(state=>{state.preferences.name=name.value.trim();});saved.textContent=ok?'Saved. This space is yours.':'This browser could not save your preference.';});
+  const section=(title,body)=>el('section',{class:'settings-section'},el('h3',{},title),body);
+  function choices(key,values){const group=el('div',{class:'preference-choices',role:'group','aria-label':key});for(const [value,label]of values){const b=button(label,()=>{updateState(state=>state.preferences[key]=value);for(const child of group.children)child.setAttribute('aria-pressed',String(child===b));},`preference-choice ${key==='accent'?'accent-'+value:''}`);b.setAttribute('aria-pressed',String(prefs[key]===value));group.append(b);}return group;}
+  host.append(el('div',{class:'app-intro'},el('h3',{},'A space that feels like you'),paragraph('A few thoughtful choices. No account needed.')),section('Your name',field('First name or nickname',name)),section('Appearance',choices('appearance',[['light','Light'],['dark','Dark'],['system','Match device']])),section('Accent color',choices('accent',[['blue','Blue'],['mint','Mint'],['violet','Violet'],['coral','Coral']])),section('Desktop backdrop',choices('wallpaper',[['bloom','Bloom'],['coast','Coast'],['dusk','Dusk'],['plain','Simple']])),saved,section('Your data',paragraph('Notes, tasks, preferences, and the focus timer are kept in this browser’s local storage. Clearing site data removes them. Export your notes from Files & shortcuts when you want a copy.')),button('About this workspace',()=>ctx.openApp('sysmon'),'button secondary'));
+}
