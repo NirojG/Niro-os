@@ -1,133 +1,66 @@
 # Niro_OS
 
-A web-based desktop and terminal simulator built with HTML, CSS, JavaScript, and PHP.
+A friendly browser workspace by Niroj Gautam. A welcoming home, searchable app library, and desktop-style windows bring small everyday tools together. This is a web application: it does not run operating-system commands or read files without a file selection.
 
-Niro_OS recreates an operating system-style environment directly in the browser, with an interactive terminal, windowed applications, live widgets, and backend services connecting to external APIs.
+A brief opening animation runs once per browser session, can be skipped with Enter workspace or Escape, and shortens when reduced motion is enabled. Its markup starts hidden, so disabled or failed JavaScript cannot trap the page behind an opening overlay. The animation never waits for a provider request or displays fabricated boot statistics.
 
-🔗 **Live Demo:** https://niroos.nirojgautam.com.np
+## Run locally
 
----
+Serve this directory over HTTP. For the frontend only:
 
-## Why I Built This
-
-I wanted to challenge myself to build something that feels like a small operating system while working with the browser's core technologies.
-
-Instead of using a front-end framework, I built the interface with vanilla JavaScript to get a better understanding of DOM manipulation, event handling, window management, and asynchronous API requests.
-
-On the backend, I wanted to practice handling server-side requests, working with third-party APIs using cURL, and keeping API credentials away from the client side.
-
----
-
-## Features
-
-### Terminal Emulator
-
-A custom command-line interface with commands including:
-
-* `whoami`
-* `uptime`
-* `neofetch`
-* `calc`
-
-The terminal also includes an AI chat fallback for commands that are not handled locally.
-
-### Window Management
-
-* Draggable application windows
-* Window stacking and focus management
-* Responsive desktop layout
-* Minimize, maximize, and close controls
-
-### Embedded Apps
-
-**NiroCode**
-In-browser HTML, CSS, and JavaScript editor with live preview.
-
-**WikiSearch**
-Wikipedia search utility using the Wikipedia API.
-
-**Universal Converter**
-Currency and unit conversion using live exchange data.
-
-**Video Room**
-Quick video conference launcher powered by Jitsi Meet.
-
-**NiroVision**
-Image generation tool using public AI endpoints.
-
-### Live Widgets
-
-* System monitor
-* Local weather using Open-Meteo and GeoJS
-* Cryptocurrency prices using CoinGecko
-
-### Backend APIs
-
-`bridge.php` and `chat_api.php` handle server-side requests to external LLM providers without exposing API keys to the browser.
-
-`heartbeat.php` uses the database to track active sessions.
-
----
-
-## Tech Stack
-
-* **Frontend:** HTML5, CSS3, Vanilla JavaScript (ES6+)
-* **Backend:** PHP 8
-* **Database:** MySQL
-* **APIs:** Open-Meteo, GeoJS, CoinGecko, Wikipedia REST API, Groq API, Jitsi Meet
-
----
-
-## Local Setup
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/NirojG/niro-os.git
-cd niro-os
+```sh
+python -m http.server 8770 --directory niro-os
 ```
 
-### 2. Configure the backend
+Open `http://127.0.0.1:8770/`. Notes, tasks, the timer, the calculator, file reading, the HTML playground, and appearance settings work without a backend. Public information tools require an internet connection. AI and the community room need the PHP deployment configuration described in [backend security](docs/backend-security.md); a static server will show an unavailable state for them.
 
-Set up a PHP-compatible web server and configure the required database credentials and API keys.
+## Apps and data
 
-Make sure sensitive credentials are stored on the server side and are not exposed in frontend JavaScript.
+| Tool | What it does | Data destination |
+| --- | --- | --- |
+| Notes / Tasks / Focus / Settings | Save personal workspace data and preferences | This browser's local storage |
+| Files & shortcuts | Read an explicitly selected text file; export notes; open useful links | File contents stay in this browser |
+| Calculator & converter | Parse arithmetic and convert units locally; retrieve reference exchange rates | Exchange-rate provider receives the selected currency |
+| HTML playground | Run HTML/CSS/JavaScript in a sandboxed iframe; export the source | Resource/API requests are restricted by CSP; no parent-page access |
+| Niro Assistant | Answer questions and open/close allowlisted workspace apps | Configured AI provider via the server; session conversation is held in memory |
+| Image studio | Request an image after an explicit submit | Pollinations receives the prompt |
+| Wikipedia | Retrieve a public article summary | Wikipedia receives the article title |
+| Weather | Look up a city and its current weather | Open-Meteo receives the city; no IP or device location lookup |
+| Market watch | Display public BTC, ETH, and SOL reference prices | CoinGecko receives a public price query |
+| Video room | Join an explicitly chosen Jitsi room | Jitsi hosts the call; camera/audio start muted and permissions are requested when joining |
+| Community room | Read and intentionally post public messages | The server stores public messages visible to other visitors |
+| About this workspace | Explain browser capabilities and display available browser facts | Browser APIs; no fake system statistics |
+| Terminal | Use documented commands to navigate and inspect this browser workspace | Local workspace operations only; no shell or computer access |
 
-### 3. Run the project
+Clearing browser site data removes local notes, tasks, preferences, and the timer. Export notes before clearing data. This version imports an existing legacy `niropad_data` note when no new notes exist. Invalid saved rows are discarded safely while valid rows are preserved. A storage failure keeps the current session usable and displays an export warning.
 
-Place the project in your PHP server's web directory and open it through your local development server.
+The home quick note edits the first/selected home note rather than creating duplicate notes for every visit. Notes use a captured draft and flush it before changing notes, deleting, exporting, or closing a window. The focus timer uses a target timestamp so background-tab throttling does not accumulate timer drift.
 
-For example:
+## Frontend structure
 
-```text
-http://localhost/niro-os
+- `index.html`: semantic shell, home, library, taskbar, and accessible navigation.
+- `assets/workspace.css`: responsive layout, window/app styles, appearance presets, and reduced-motion support.
+- `assets/workspace.js`: shell events, library search, home widgets, and app loading.
+- `assets/apps/`: independently mounted app modules with cleanup on close.
+- `assets/core/`: safe DOM construction, storage, window lifecycle, arithmetic, timer, and bounded AI actions.
+- `assets/icons.js`: original inline SVG interface icons.
+
+App modules export `mount(host, context, args)` and may return `onOpen(args)` and `destroy()`. The window manager checks the exact window instance before and after asynchronous mounting and disposes late controllers. External requests retain a timeout even when their calling app supplies its own cancellation signal.
+
+Dynamic service replies and user text are rendered through text nodes. The only `innerHTML` assignment is the fixed internal SVG icon map. The HTML editor intentionally writes user-authored code to a separate sandbox, with no same-origin access and a restrictive content security policy. The assistant may only open/close known workspace apps, and its visible action receipts describe those actions. It cannot run commands, alter local notes, or browse private files.
+
+## Validation
+
+```sh
+node --test niro-os/tests/frontend.test.mjs
+node niro-os/scripts/frontend-check.mjs
+node niro-os/scripts/check.mjs
 ```
 
----
+The frontend tests cover arithmetic validation, unit conversion, timestamp timers, bounded agent actions, failed storage, note editing/export races, request deadlines, and asynchronous window cleanup. The PHP checks use fake service configuration; they do not call an AI provider or post to a production community room.
 
-## Project Structure
+External services may require sign-in, configuration, availability, or provider changes. Image generation, video calls, real AI responses, and production database writes require explicit manual verification in the deployed environment. Do not claim those services are working merely because the local frontend loads.
 
-```text
-niro-os/
-├── index.html
-├── css/
-├── js/
-├── apps/
-├── api/
-├── bridge.php
-├── chat_api.php
-├── heartbeat.php
-└── README.md
-```
+## Attribution
 
-> The exact structure may vary depending on the current version of the project.
-
----
-
-## Author
-
-**Niroj Gautam**
-
-Business Information Technology student focused on cloud infrastructure, software development, and AI-driven applications.
-
-🔗 **Portfolio:** https://nirojgautam.com.np
+Original Niro_OS concept and project by Niroj Gautam. Interface typography uses DM Sans and DM Serif Display from Google Fonts (their respective open font licenses). Public content and services remain the responsibility of Wikipedia, Open-Meteo, CoinGecko, ExchangeRate-API, Pollinations, Jitsi, and the configured AI provider. The project links to those providers where useful.
