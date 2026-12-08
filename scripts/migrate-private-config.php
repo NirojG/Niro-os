@@ -19,7 +19,7 @@ function migration_read(string $directory, string $filename): string {
     if ($size === false || $size < 1 || $size > 131072) throw new RuntimeException('An expected legacy PHP file has an unsupported size.');
     $source = @file_get_contents($path);
     if ($source === false) throw new RuntimeException('An expected legacy PHP file could not be read.');
-    return $source;
+    return str_replace("\r\n", "\n", $source);
 }
 
 function migration_literal(string $source, string $variable): string {
